@@ -118,8 +118,8 @@ export default function StudentRequestForm() {
         }
         
         const data = await response.json();
-        setCurrentPhase(data.found ? `${data.phaseId}` : data.message);
-        if (data.found) {
+        setCurrentPhase(data.phaseId ? `Phase ${data.phaseId}` : data.message);
+        if (data.phaseId) {
           setFormData(prev => ({
             ...prev,
             phaseId: data.phaseId

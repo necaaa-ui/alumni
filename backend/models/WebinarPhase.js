@@ -14,6 +14,11 @@ const webinarPhaseSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
+  conductedWebinarCount: {
+    type: Number,
+    min: 0,
+    default: null
+  },
   domains: [{
     department: {
       type: String,

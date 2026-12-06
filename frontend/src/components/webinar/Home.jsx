@@ -3,6 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import './Home.css';
+import { selectPhaseForToday } from '../../utils/phaseSelection';
+import { usePhaseDateTransition } from '../../utils/usePhaseDateTransition';
 
 // Import your logo images
 import AlumniLogo from '../../assets/Nec-alumni-association.jpeg';
@@ -84,8 +86,19 @@ const AlumniDashboard = () => {
   });
 
   const [currentPhase, setCurrentPhase] = useState('');
-  const [currentPhaseId, setCurrentPhaseId] = useState(null);
-  const [phases, setPhases] = useState([]);
+
+  const refreshCurrentPhaseForNewDate = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/current-phase`);
+      if (!response.ok) throw new Error(`Failed to load current phase (${response.status})`);
+      const data = await response.json();
+      setCurrentPhase(data.phaseId ? (data.displayText || `Phase ${data.phaseId}`) : '');
+    } catch (error) {
+      console.error('Error refreshing phase after date change:', error);
+    }
+  };
+
+  usePhaseDateTransition(refreshCurrentPhaseForNewDate);
 
   // Get email from URL on component mount
   useEffect(() => {
@@ -158,85 +171,32 @@ const AlumniDashboard = () => {
   useEffect(() => {
     const fetchPhases = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/phases`);
+        const [response, currentPhaseResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/phases`),
+          fetch(`${API_BASE_URL}/api/current-phase`).catch(() => null)
+        ]);
+        if (!response.ok) throw new Error(`Failed to load phases (${response.status})`);
         const data = await response.json();
-        
-        if (data && Array.isArray(data.phases)) {
-          const phaseNames = data.phases.map(p => `Phase ${p.phaseId}`).sort((a, b) => 
-            parseInt(a.split(' ')[1]) - parseInt(b.split(' ')[1])
-          );
-          setPhases(phaseNames);
-          
-          if (phaseNames.length > 0) {
-            try {
-              const currentPhaseRes = await fetch(`${API_BASE_URL}/api/current-phase`);
-              const currentPhaseData = await currentPhaseRes.json();
-              
-              if (currentPhaseData.found) {
-                setCurrentPhase(currentPhaseData.displayText);
-                setCurrentPhaseId(currentPhaseData.phaseId);
-              } else {
-                const now = new Date();
-                let currentPhaseName = 'Phase 7';
-                
-                if (now >= new Date('2026-08-24')) {
-                  currentPhaseName = 'Phase 7';
-                } else if (now >= new Date('2025-10-01')) {
-                  currentPhaseName = 'Phase 6';
-                } else if (now >= new Date('2025-07-01')) {
-                  currentPhaseName = 'Phase 5';
-                } else if (now >= new Date('2025-01-01')) {
-                  currentPhaseName = 'Phase 4';
-                } else if (now >= new Date('2024-07-01')) {
-                  currentPhaseName = 'Phase 3';
-                } else if (now >= new Date('2024-01-01')) {
-                  currentPhaseName = 'Phase 2';
-                }
-                
-                setCurrentPhase(currentPhaseName);
-              }
-            } catch (error) {
-              console.error('Error fetching current phase:', error);
-              setCurrentPhase('Phase 1');
-            }
-          }
+        const availablePhases = Array.isArray(data.phases) ? data.phases : [];
+
+        const currentPhaseData = currentPhaseResponse?.ok
+          ? await currentPhaseResponse.json()
+          : null;
+        const selectedPhase = selectPhaseForToday(availablePhases) ||
+          availablePhases.find((phase) => Number(phase.phaseId) === Number(currentPhaseData?.phaseId));
+
+        if (selectedPhase) {
+          const apiSelectionMatches = Number(currentPhaseData?.phaseId) === Number(selectedPhase.phaseId);
+          setCurrentPhase(apiSelectionMatches && currentPhaseData?.displayText
+            ? currentPhaseData.displayText
+            : `Phase ${selectedPhase.phaseId}`);
         } else {
-          generateFallbackPhases();
+          setCurrentPhase('');
         }
       } catch (error) {
         console.error('Error fetching phases:', error);
-        generateFallbackPhases();
+        setCurrentPhase('');
       }
-    };
-
-    const generateFallbackPhases = () => {
-      const basePhases = ['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Phase 5', 'Phase 6', 'Phase 7'];
-      const now = new Date();
-      
-      if (now >= new Date('2027-10-01')) {
-        basePhases.push('Phase 8');
-      }
-      
-      setPhases(basePhases);
-      
-      const nowDate = new Date();
-      let currentPhaseName = 'Phase 7';
-      
-      if (nowDate >= new Date('2026-08-24')) {
-        currentPhaseName = 'Phase 7';
-      } else if (nowDate >= new Date('2025-10-01')) {
-        currentPhaseName = 'Phase 6';
-      } else if (nowDate >= new Date('2025-07-01')) {
-        currentPhaseName = 'Phase 5';
-      } else if (nowDate >= new Date('2025-01-01')) {
-        currentPhaseName = 'Phase 4';
-      } else if (nowDate >= new Date('2024-07-01')) {
-        currentPhaseName = 'Phase 3';
-      } else if (nowDate >= new Date('2024-01-01')) {
-        currentPhaseName = 'Phase 2';
-      }
-      
-      setCurrentPhase(currentPhaseName);
     };
 
     fetchPhases();

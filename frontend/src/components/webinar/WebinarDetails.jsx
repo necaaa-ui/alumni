@@ -4,7 +4,6 @@ import './Common.css';
 import './WebinarDetails.css';
 import { FiBookOpen } from "react-icons/fi";
 import { Trash2, SquarePen } from "lucide-react";
-import * as XLSX from 'xlsx';
 
 import WebinarCompletedDetailsForm from './WebinarCompletedDetailsForm';
 import ConfirmationDialog from './ConfirmationDialog';
@@ -142,7 +141,7 @@ export default function WebinarDetails() {
     setShowDeleteDialog(false);
   };
 
-  const exportRegistrationData = () => {
+  const exportRegistrationData = async () => {
     const exportData = registrations.map((registration, index) => ({
       'Serial Number': index + 1,
       'Student Name': registration.userDetails?.name || 'N/A',
@@ -150,6 +149,8 @@ export default function WebinarDetails() {
       'Student Department': registration.userDetails?.department || 'N/A',
       'Student Batch': registration.userDetails?.batch || 'N/A'
     }));
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Webinar Registrations');
@@ -157,7 +158,7 @@ export default function WebinarDetails() {
     XLSX.writeFile(workbook, fileName);
   };
 
-  const exportFeedbackData = () => {
+  const exportFeedbackData = async () => {
     const exportData = feedback.map((item, index) => ({
       'Serial Number': index + 1,
       'Student Name': item.student?.name || 'N/A',
@@ -166,6 +167,8 @@ export default function WebinarDetails() {
       'Student Batch': item.student?.batch || 'N/A',
       'Feedback': item.feedback || 'No feedback provided'
     }));
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Webinar Feedback');

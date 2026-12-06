@@ -15,7 +15,33 @@
 }
 
 .webinar-details-tabs .submit1-btn {
-  min-width: 230px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 260px;
+  min-height: 76px;
+  padding: 16px 24px;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #7c3aed 0%, #3b82f6 100%);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 10px 24px rgba(124, 58, 237, 0.22);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.webinar-details-tabs .submit1-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(124, 58, 237, 0.3);
+}
+
+.webinar-details-tabs .submit1-btn:focus-visible {
+  outline: 3px solid rgba(124, 58, 237, 0.35);
+  outline-offset: 3px;
 }
 
 /* ---------------- Content ---------------- */

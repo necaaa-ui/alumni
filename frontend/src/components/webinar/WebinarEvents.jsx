@@ -1,16 +1,13 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { lazy, useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Common.css';
 import './WebinarEvents.css';
 import { FiBookOpen, FiAward, FiEye, FiUpload } from "react-icons/fi";
 import { Mail } from "lucide-react";
 import Popup from './Popup';
-import WebinarCertificate from './WebinarCertificate';
-import WebinarPoster from './WebinarPoster';
-import WebinarCircular from './WebinarCircular';
-import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, AlignmentType, WidthType } from 'docx';
-import { saveAs } from 'file-saver';
-import html2canvas from 'html2canvas';
+import { selectPhaseForToday } from '../../utils/phaseSelection';
+import { getDerivedWebinarStatus } from '../../utils/webinarStatus';
+import { usePhaseDateTransition } from '../../utils/usePhaseDateTransition';
 
 // Add API base URL
 const isLocalDev = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -23,6 +20,9 @@ const API_BASE_URL = (
 ).replace(/\/$/, '');
 
 const POSTER_TARGET_BYTES = 200 * 1024;
+const WebinarCertificate = lazy(() => import('./WebinarCertificate'));
+const WebinarPoster = lazy(() => import('./WebinarPoster'));
+const WebinarCircular = lazy(() => import('./WebinarCircular'));
 
 const decodeWebinarUserEmail = (value) => {
   const candidate = String(value || '').trim();
@@ -107,89 +107,10 @@ const getDeadlineEnd = (deadline) => {
   return deadlineEnd;
 };
 
-const normalizeWebinarStatusKey = (status) => {
-  const normalizedStatus = String(status || '').trim().toLowerCase();
-
-  if (['completed', 'conducted', 'completed fully', 'completedfully'].includes(normalizedStatus)) return 'completed';
-  if (['feedback to be filled', 'feedback-to-be-filled', 'feedbacktobefilled', 'feedback yet to be filled', 'feedback-yet-to-be-filled'].includes(normalizedStatus)) return 'feedback-to-be-filled';
-  if (['in progress', 'in-progress', 'inprogress', 'in_progress'].includes(normalizedStatus)) return 'in-progress';
-  if (['cancelled', 'cancelled / deterred', 'cancelled / deferred', 'cancelled/deterred', 'cancelled/deferred', 'deferred', 'deterred'].includes(normalizedStatus)) return 'cancelled';
-  if (['postponed', 'postpone'].includes(normalizedStatus)) return 'postponed';
-  return 'planned';
-};
-
 const getStatusCssKey = (statusKey) => {
   if (statusKey === 'cancelled') return 'deterred';
   if (statusKey === 'feedback-to-be-filled') return 'feedback-yet-to-be-filled';
   return statusKey;
-};
-
-const getDerivedWebinarStatus = (webinar) => {
-  const statusValue = String(webinar?.status || '').trim();
-  const normalizedStoredStatus = normalizeWebinarStatusKey(statusValue);
-
-  // Only Deterred and Postponed are valid manual overrides.
-  if (normalizedStoredStatus === 'cancelled') {
-    return { key: 'deterred', label: 'DETERRED' };
-  }
-
-  if (normalizedStoredStatus === 'postponed') {
-    return { key: 'postponed', label: 'POSTPONED' };
-  }
-
-  if (!webinar?.webinarDate || !webinar?.time) {
-    return { key: 'planned', label: 'PLANNED' };
-  }
-
-  try {
-    const webinarStart = new Date(webinar.webinarDate);
-    const match = String(webinar.time).match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM|am|pm)?/);
-
-    if (match) {
-      let hours = parseInt(match[1], 10);
-      const minutes = parseInt(match[2] || '0', 10);
-      const period = match[3]?.toUpperCase();
-
-      if (period === 'PM' && hours !== 12) {
-        hours += 12;
-      } else if (period === 'AM' && hours === 12) {
-        hours = 0;
-      }
-
-      webinarStart.setHours(hours, minutes, 0, 0);
-      const webinarEnd = new Date(webinarStart);
-      webinarEnd.setHours(webinarEnd.getHours() + 1);
-
-      const now = new Date();
-
-      if (now < webinarStart) {
-        return { key: 'planned', label: 'PLANNED' };
-      }
-
-      if (now >= webinarEnd) {
-        const registrationCount = Math.max(0, Number(webinar.registeredCount ?? webinar.registrationCount ?? 0));
-        const feedbackCount = Math.max(0, Number(webinar.feedbackCount || 0));
-        const feedbackComplete = feedbackCount >= Math.ceil(registrationCount / 2);
-        const uploadsComplete = Boolean(webinar.uploadsComplete);
-
-        if (!feedbackComplete) {
-          return { key: 'feedback-to-be-filled', label: 'FEEDBACK YET TO BE FILLED' };
-        }
-
-        if (!uploadsComplete) {
-          return { key: 'in-progress', label: 'IN PROGRESS' };
-        }
-
-        return { key: 'completed', label: 'COMPLETED' };
-      }
-
-      return { key: 'in-progress', label: 'IN PROGRESS' };
-    }
-  } catch (error) {
-    console.error('Error deriving webinar status:', error);
-  }
-
-  return { key: 'planned', label: 'PLANNED' };
 };
 
 const WebinarDetail = ({ webinar, onClose, registrationEmail, onRegistrationEmailChange, registeredWebinars, onRegister }) => {
@@ -478,6 +399,10 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
 
   const downloadCircular = async () => {
     try {
+      const [{ Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, AlignmentType, WidthType }, { saveAs }] = await Promise.all([
+        import('docx'),
+        import('file-saver')
+      ]);
       // Create document
       const doc = new Document({
         sections: [{
@@ -799,9 +724,18 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
       // First check eligibility
       const eligibilityResponse = await fetch(`${API_BASE_URL}/api/check-certificate-eligibility?email=${encodeURIComponent(certificateEmail)}&webinarId=${selectedWebinarForCertificate._id}`);
       const eligibilityData = await eligibilityResponse.json();
+      if (!eligibilityResponse.ok) {
+        throw new Error(eligibilityData.error || 'Unable to verify certificate eligibility');
+      }
 
       if (!eligibilityData.eligible) {
-        setPopup({ show: true, message: 'You are not eligible for this certificate. Please ensure you have attended the webinar.', type: 'error' });
+        setPopup({
+          show: true,
+          message: eligibilityData.reason === 'attendance-not-found'
+            ? 'A certificate requires a registration and qualifying attendance (over 30 minutes). Check that this email is listed on the attendance sheet, then save the webinar completion details again.'
+            : 'You are not eligible for this certificate.',
+          type: 'error'
+        });
         return;
       }
 
@@ -812,7 +746,8 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
       // Get user name from members API
       const membersResponse = await fetch(`${API_BASE_URL}/api/names`);
       const members = await membersResponse.json();
-      const member = members.find(m => m.email === certificateEmail);
+      const normalizedEmail = certificateEmail.trim().toLowerCase();
+      const member = members.find(m => String(m.email || '').trim().toLowerCase() === normalizedEmail);
       const userName = member?.name || certificateEmail; // Use name if found, fallback to email
 
       // Set certificate data to show the certificate preview modal
@@ -847,9 +782,11 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
       }
       const data = await response.json();
       setCurrentPhase(data && data.phaseId ? data : null);
+      return data && data.phaseId ? data : null;
     } catch (err) {
       console.error('Error fetching current phase:', err);
       setCurrentPhase(null);
+      return null;
     } finally {
       setPhaseLoading(false);
     }
@@ -868,6 +805,13 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
       setPhases([]);
     }
   };
+
+  const refreshPhaseSelectionForNewDate = async () => {
+    const phase = await fetchCurrentPhase();
+    if (phase?.phaseId) setSelectedPhase(Number(phase.phaseId));
+  };
+
+  usePhaseDateTransition(refreshPhaseSelectionForNewDate);
 
   const resolveSpeakerPhotoUrl = (photoValue) => {
     if (!photoValue) return null;
@@ -1008,6 +952,9 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
           statusKey: derivedStatus.key,
           feedbackCount: Number(webinar.feedbackCount || 0),
           registeredCount: Number(webinar.registeredCount || 0),
+          hasPrizeWinner: Boolean(
+            webinar.hasPrizeWinner || String(webinar.prizeWinnerEmail || '').trim()
+          ),
           hasUploads: Boolean(webinar.hasUploads),
           uploadsComplete: Boolean(webinar.uploadsComplete),
           domain: webinar.domain || 'TBD',
@@ -1084,7 +1031,7 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
 
   useEffect(() => {
     if (phases.length > 0 && selectedPhase === null) {
-      const fallbackPhaseId = currentPhase?.phaseId ?? phases[phases.length - 1]?.phaseId ?? phases[0]?.phaseId;
+      const fallbackPhaseId = selectPhaseForToday(phases)?.phaseId ?? currentPhase?.phaseId;
       if (fallbackPhaseId !== undefined && fallbackPhaseId !== null) {
         const timeoutId = setTimeout(() => setSelectedPhase(Number(fallbackPhaseId)), 0);
         return () => clearTimeout(timeoutId);
@@ -1183,6 +1130,10 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
 
       try {
         setIsPosterDownloading(true);
+        const [{ default: html2canvas }, { saveAs }] = await Promise.all([
+          import('html2canvas'),
+          import('file-saver')
+        ]);
         // Capture the poster itself, not its scaled preview wrapper. Using the
         // normal canvas renderer keeps local logos and speaker photos in the
         // output; SVG/foreignObject capture exports a blank canvas in Chrome.
@@ -1359,8 +1310,7 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
     const canViewStatus = isAdmin || isStudentCoordinator || isGuest;
     const isOnlineLink = Boolean(webinar.joinLink);
     const rawStatus = getDerivedWebinarStatus(webinar);
-    // The status badge reflects the saved manual override (Deterred or
-    // Postponed) and the date-derived states for every viewer, including guests.
+    // The badge uses manual Deterred/Postponed overrides and derived event metrics.
     const derivedStatus = rawStatus;
     const statusKey = getStatusCssKey(derivedStatus.key);
     const statusLabel = derivedStatus.label;
@@ -1553,8 +1503,16 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
                   <FiBookOpen className="header-icon" />
               </div>
               <h1 className="form-title webinar-events-title">Webinar Events</h1>
-              <p className="webinar-subtitle">
-                Current Phase: {phaseLoading ? 'Loading...' : currentPhase?.displayText || 'Not Set'}
+              <p className="webinar-subtitle" aria-live="polite">
+                {phaseLoading
+                  ? 'Loading phase…'
+                  : currentPhase?.displayText
+                    ? `${currentPhase.phaseStatus === 'upcoming'
+                      ? 'Next phase'
+                      : currentPhase.phaseStatus === 'previous'
+                        ? 'Most recent phase'
+                        : 'Active phase'}: ${currentPhase.displayText}`
+                    : 'No phase configured'}
               </p>
             </div>
           </div>
@@ -1572,6 +1530,7 @@ export default function WebinarEvents({ email: emailParam = '', guestMode = fals
             <select
               id="phase-select"
               className="select-field"
+              aria-label="Select event phase"
               value={selectedPhase ?? ''}
               onChange={(e) => setSelectedPhase(Number(e.target.value))}
               style={{ minWidth: '140px', maxWidth: '140px', padding: '0.75rem 0.9rem', fontSize: '0.95rem' }}

@@ -1,3 +1,27 @@
+.webinar-poster {
+  font-family: Inter, Roboto, "Segoe UI", Arial, sans-serif;
+}
+
+.webinar-poster .association-title-box {
+  flex: 0 0 450px;
+  width: 450px;
+  height: 55px;
+  min-width: 450px;
+}
+
+.webinar-poster .association-title {
+  display: block;
+  position: relative;
+  top: -1px;
+  color: #06204a;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .webinar-poster:not(.desktop-preview) {
     width: 100%;
@@ -28,9 +52,15 @@
     height: 6rem; /* 96px */
   }
 
-  .webinar-poster:not(.desktop-preview) .w-\[450px\] {
+  .webinar-poster:not(.desktop-preview) .association-title-box {
+    flex-basis: 100%;
     width: 100%;
+    min-width: 0;
     max-width: 300px;
+  }
+
+  .webinar-poster:not(.desktop-preview) .association-title {
+    font-size: clamp(14px, 5vw, 22px);
   }
   
   .webinar-poster:not(.desktop-preview) .text-3xl {
@@ -45,7 +75,7 @@
     font-size: 2rem; /* 32px */
   }
 
-  .webinar-poster:not(.desktop-preview) .absolute.top-\[630px\] {
+  .webinar-poster:not(.desktop-preview) .absolute.top-\[648px\] {
     position: static;
     margin-top: 2rem;
     padding: 0 1rem;
@@ -62,7 +92,7 @@
     height: auto;
   }
   
-  .webinar-poster:not(.desktop-preview) .absolute.top-\[540px\] {
+  .webinar-poster:not(.desktop-preview) .absolute.top-\[610px\] {
     position: static;
     margin-top: 2rem;
     display: flex;
@@ -74,7 +104,7 @@
     height: 12rem; /* 192px */
   }
 
-  .webinar-poster:not(.desktop-preview) .absolute.top-\[880px\] {
+  .webinar-poster:not(.desktop-preview) .absolute.top-\[888px\] {
     position: static;
     margin: 2rem auto 0;
     width: 90%;

@@ -1,7 +1,7 @@
 
 @import "tailwindcss";
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: Inter, Roboto, "Segoe UI", Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
 
@@ -25,9 +25,14 @@ a:hover {
 }
 
 body {
+  font-family: Inter, Roboto, "Segoe UI", Arial, sans-serif !important;
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+}
+
+body *:not(i):not([class*="fa-"]) {
+  font-family: inherit !important;
 }
 
 h1 {

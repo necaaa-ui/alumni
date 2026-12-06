@@ -11,6 +11,22 @@ const findMemberByEmail = async (Member, email) => {
   }).lean();
 };
 
+const findMembersByEmails = async (Member, emails) => {
+  const uniqueEmails = [...new Set(emails.map(email => String(email || '').trim()).filter(Boolean))];
+  if (!Member || !uniqueEmails.length) return new Map();
+
+  const emailConditions = uniqueEmails.map(email => {
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return { 'basic.email_id': { $regex: new RegExp(`^${escapedEmail}$`, 'i') } };
+  });
+  const members = await Member.find({ $or: emailConditions }).lean();
+
+  return new Map(members.map(member => [
+    String(member.basic?.email_id || '').trim().toLowerCase(),
+    member
+  ]));
+};
+
 const getMemberMobile = (member) => (
   member?.contact_details?.mobile ||
   member?.contact_details?.phone ||
@@ -238,7 +254,9 @@ router.get('/prize-winners', async (req, res) => {
 
     const docs = await CompletedWebinarDetails.find({
       prizeWinnerEmail: { $ne: '' },
-    }).lean();
+    })
+      .select('webinarId prizeWinnerEmail prizeWinnerName prizeWinnerMobile prizeWinnerDepartment prizeWinnerBatch')
+      .lean();
 
     // Attach webinar info for phase/topic/date/domain from Webinar collection.
     // Include webinars that have prizeWinnerEmail even if complete-details was not created yet.
@@ -261,14 +279,20 @@ router.get('/prize-winners', async (req, res) => {
       details: detailByWebinarId[String(webinar._id)] || {},
     }));
 
-    const members = await Promise.all(sourceRows.map(({ webinar, details }) => (
-      findMemberByEmail(Member, details.prizeWinnerEmail || webinar.prizeWinnerEmail)
-    )));
+    const memberEmails = sourceRows
+      .filter(({ webinar, details }) => (
+        !(details.prizeWinnerName || webinar.prizeWinnerName) ||
+        !(details.prizeWinnerMobile || webinar.prizeWinnerMobile) ||
+        !(details.prizeWinnerDepartment || webinar.prizeWinnerDepartment) ||
+        !(details.prizeWinnerBatch || webinar.prizeWinnerBatch)
+      ))
+      .map(({ webinar, details }) => details.prizeWinnerEmail || webinar.prizeWinnerEmail);
+    const membersByEmail = await findMembersByEmails(Member, memberEmails);
 
-    const response = sourceRows.map(({ webinar, details }, index) => {
+    const response = sourceRows.map(({ webinar, details }) => {
       const w = webinarById[String(webinar._id)] || webinar || {};
-      const member = members[index];
       const prizeWinnerEmail = details.prizeWinnerEmail || w.prizeWinnerEmail || '';
+      const member = membersByEmail.get(String(prizeWinnerEmail).trim().toLowerCase()) || null;
       const prizeWinnerDepartment = sanitizeMemberValue(getMemberDepartment(member) || details.prizeWinnerDepartment || w.prizeWinnerDepartment || '');
       const prizeWinnerBatch = sanitizeMemberValue(getMemberBatch(member) || details.prizeWinnerBatch || w.prizeWinnerBatch || '');
 

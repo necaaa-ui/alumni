@@ -3,7 +3,15 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const dns = require('node:dns');
 require('dotenv').config();
+if (process.env.DNS_SERVERS) {
+  const dnsServers = process.env.DNS_SERVERS.split(',').map(server => server.trim()).filter(Boolean);
+  if (!dnsServers.length) {
+    throw new Error('DNS_SERVERS is set but contains no DNS servers');
+  }
+  dns.setServers(dnsServers);
+}
 const dotenv = require('dotenv');
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,6 +48,44 @@ function groupTopics(topics) {
   });
   return groups;
 }
+
+const normalizeAttendanceHeader = (header) => (
+  String(header || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+);
+
+const getAttendanceValue = (row, acceptedHeaders) => {
+  const header = Object.keys(row || {}).find(key => (
+    acceptedHeaders.includes(normalizeAttendanceHeader(key))
+  ));
+  return header ? row[header] : undefined;
+};
+
+const parseAttendanceDurationMinutes = (value) => {
+  if (typeof value === 'number') return value;
+
+  const duration = String(value ?? '').trim();
+  const timeParts = duration.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (timeParts) {
+    return (
+      Number(timeParts[1]) * 60 +
+      Number(timeParts[2]) +
+      Number(timeParts[3] || 0) / 60
+    );
+  }
+
+  const unitParts = duration.match(
+    /(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h))?\s*(?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m))?\s*(?:(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s))?/i
+  );
+  if (unitParts && unitParts.slice(1).some(part => part !== undefined)) {
+    return (
+      Number(unitParts[1] || 0) * 60 +
+      Number(unitParts[2] || 0) +
+      Number(unitParts[3] || 0) / 60
+    );
+  }
+
+  return Number.parseFloat(duration) || 0;
+};
 
 // Import models/schemas for webinar
 const MemberSchema = require('./models/Member');
@@ -193,6 +239,7 @@ app.use('/api', studentFeedbackRoutes);
 app.use('/api', studentRequestFormRoutes);
 app.use('/api', topicApprovalRoutes);
 app.use('/api', webinarSpeakerAssignmentRoutes);
+app.use('/api/webinar-admin', require('./routes/webinarAdminCrud'));
 app.use('/api', registerRoutes);
 app.use('/api', alumniFeedbackRoutes);
 app.use('/api', adminFiltersRoutes);
@@ -334,6 +381,14 @@ app.get('/api/webinars', async (req, res) => {
     const webinars = await WebinarWebinar.find()
       .populate('speaker', 'name designation department batch companyName speakerPhoto email')
       .sort({ webinarDate: 1 });
+    const completedDetails = await CompletedWebinarDetails.find({
+      webinarId: { $in: webinars.map((webinar) => webinar._id) },
+    })
+      .select('webinarId prizeWinnerEmail')
+      .lean();
+    const prizeWinnersByWebinarId = new Map(
+      completedDetails.map((details) => [String(details.webinarId), details.prizeWinnerEmail])
+    );
     // Add registration count for each webinar
     const webinarsWithCount = await Promise.all(
       webinars.map(async (webinar) => {
@@ -352,12 +407,16 @@ app.get('/api/webinars', async (req, res) => {
           completedDoc?.signedReport && String(completedDoc.signedReport).length > 0
         );
         const webinarObj = webinar.toObject();
+        const prizeWinnerEmail = String(
+          webinarObj.prizeWinnerEmail || prizeWinnersByWebinarId.get(String(webinar._id)) || ''
+        ).trim();
         // Map domain to full name for display
         webinarObj.domain = domainMappings[webinarObj.domain] || webinarObj.domain;
         return {
           ...webinarObj,
           registeredCount: registrationCount,
           feedbackCount,
+          hasPrizeWinner: Boolean(prizeWinnerEmail),
           hasUploads,
           uploadsComplete
         };
@@ -366,6 +425,24 @@ app.get('/api/webinars', async (req, res) => {
     res.json(webinarsWithCount);
   } catch (error) {
     console.error('Error fetching webinars:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/webinar-speaker-details', async (req, res) => {
+  try {
+    const webinars = await WebinarWebinar.find()
+      .select('phaseId domain topic speaker alumniCity')
+      .populate('speaker', 'name designation department batch companyName email phoneNumber alumniPhoneNumber')
+      .sort({ webinarDate: 1 })
+      .lean();
+
+    res.json(webinars.map(webinar => ({
+      ...webinar,
+      domain: domainMappings[webinar.domain] || webinar.domain
+    })));
+  } catch (error) {
+    console.error('Error fetching webinar speaker details:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -477,28 +554,36 @@ app.put('/api/webinars/:id/complete', async (req, res) => {
     // Update attended status in register collection based on attendance data
     if (attendanceData && Array.isArray(attendanceData)) {
       for (const attendee of attendanceData) {
-        if (attendee.Email && attendee.Duration !== undefined) {
-          // Parse duration
-          let durationMinutes = 0;
-          if (typeof attendee.Duration === 'number') {
-            durationMinutes = attendee.Duration;
-          } else if (typeof attendee.Duration === 'string') {
-            // Handle "HH:MM" format
-            const timeMatch = attendee.Duration.match(/(\d+):(\d+)/);
-            if (timeMatch) {
-              durationMinutes = parseInt(timeMatch[1]) * 60 + parseInt(timeMatch[2]);
-            } else {
-              durationMinutes = parseFloat(attendee.Duration) || 0;
-            }
-          }
-          const attendedStatus = durationMinutes > 30 ? 'yes' : 'no';
-          // Update the register record
-          await WebinarRegister.findOneAndUpdate(
-            { email: attendee.Email, webinarId: req.params.id },
-            { attendedStatus },
-            { upsert: false } // Don't create new records, only update existing
-          );
+        const attendeeEmail = getAttendanceValue(attendee, [
+          'email',
+          'emailaddress',
+          'emailid',
+          'attendeeemail',
+          'participantemail',
+          'useremail',
+        ]);
+        const duration = getAttendanceValue(attendee, [
+          'duration',
+          'durationminutes',
+          'durationmin',
+          'totalduration',
+          'totaldurationminutes',
+          'attendanceduration',
+        ]);
+        const normalizedAttendeeEmail = String(attendeeEmail || '').trim();
+
+        if (!normalizedAttendeeEmail || duration === undefined || duration === null || duration === '') {
+          continue;
         }
+
+        const escapedEmail = normalizedAttendeeEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        await WebinarRegister.updateMany(
+          {
+            email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
+            webinarId: req.params.id,
+          },
+          { attendedStatus: parseAttendanceDurationMinutes(duration) > 30 ? 'yes' : 'no' }
+        );
       }
     }
     res.json(webinar);
@@ -517,28 +602,17 @@ app.get('/api/check-certificate-eligibility', async (req, res) => {
     }
     const normalizedEmail = String(email).trim().toLowerCase();
     const escapedEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const member = await Member.findOne({
-      'basic.email_id': { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
-    });
-    if (!member) {
-      return res.json({ eligible: false, reason: 'member-not-found' });
-    }
-
-    // A certificate requires registration, attendance, and submitted feedback.
+    // Keep this check aligned with the certificate download endpoint.
     const registration = await WebinarRegister.findOne({
       email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
       webinarId: webinarId,
       attendedStatus: 'yes'
     });
-    const webinar = await WebinarWebinar.findById(webinarId).select('topic').lean();
-    const feedback = webinar
-      ? await WebinarStudentFeedback.findOne({
-          email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
-          webinar: webinar.topic,
-        }).lean()
-      : null;
 
-    res.json({ eligible: Boolean(registration && feedback) });
+    res.json({
+      eligible: Boolean(registration),
+      reason: registration ? undefined : 'attendance-not-found',
+    });
   } catch (error) {
     console.error('Error checking certificate eligibility:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -650,7 +724,7 @@ app.post('/api/download-certificate', async (req, res) => {
 // Get all speakers
 app.get('/api/speakers', async (req, res) => {
   try {
-    const speakers = await WebinarSpeaker.find()
+    const speakers = await WebinarSpeaker.find({ isDeleted: { $ne: true } })
       .select('name designation department batch companyName domain topic phaseId email')
       .sort({ name: 1 });
     res.json(speakers);
@@ -848,7 +922,8 @@ app.get('/api/dashboard-stats', async (req, res) => {
 
     const result = {
       months,
-      domains: domainStats
+      domains: domainStats,
+      conductedWebinarCount: phaseData.conductedWebinarCount
     };
 
     res.json(result);
@@ -1119,26 +1194,69 @@ app.get('/api/overall-report', async (req, res) => {
 // API endpoint to get the current webinar phase based on current date
 app.get('/api/current-phase', async (req, res) => {
   try {
-    const currentDate = new Date();
+    const phases = await WebinarPhaseModel.find({}).sort({ startingDate: 1, phaseId: 1 }).lean();
+    const todayParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const todayValues = Object.fromEntries(todayParts.map(({ type, value }) => [type, value]));
+    const today = `${todayValues.year}-${todayValues.month}-${todayValues.day}`;
+    const phaseDateKey = (value) => {
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+    };
+    const datedPhases = phases.map((phase) => ({
+      phase,
+      start: phaseDateKey(phase.startingDate),
+      end: phaseDateKey(phase.endingDate)
+    })).filter(({ start, end }) => start && end && start <= end);
 
-    // Find the phase where current date falls between starting and ending dates
-    let currentPhase = await WebinarPhaseModel.findOne({
-      startingDate: { $lte: currentDate },
-      endingDate: { $gte: currentDate }
-    }).sort({ startingDate: -1 }); // Get the most recent if multiple match
+    const activePhases = datedPhases
+      .filter(({ start, end }) => start <= today && today <= end)
+      .sort((left, right) => (
+        right.start.localeCompare(left.start) || right.phase.phaseId - left.phase.phaseId
+      ));
+    const upcomingPhases = datedPhases
+      .filter(({ start }) => start > today)
+      .sort((left, right) => (
+        left.start.localeCompare(right.start) || left.phase.phaseId - right.phase.phaseId
+      ));
+    const previousPhases = datedPhases
+      .filter(({ end }) => end < today)
+      .sort((left, right) => (
+        right.end.localeCompare(left.end) || right.phase.phaseId - left.phase.phaseId
+      ));
 
-    const phaseUsed = currentPhase || await WebinarPhaseModel.findOne({}).sort({ startingDate: -1, phaseId: -1 });
+    const selection = activePhases[0]
+      ? { phase: activePhases[0].phase, status: 'active' }
+      : upcomingPhases[0]
+        ? { phase: upcomingPhases[0].phase, status: 'upcoming' }
+        : previousPhases[0]
+          ? { phase: previousPhases[0].phase, status: 'previous' }
+          : { phase: phases[phases.length - 1] || null, status: 'previous' };
+    const phaseUsed = selection.phase;
 
     if (!phaseUsed) {
       return res.json({
         found: false,
-        message: 'No active phase found for the current date'
+        isActive: false,
+        phaseStatus: null,
+        message: 'No webinar phases are configured.'
       });
     }
 
     res.json({
-      found: !!currentPhase,
-      fallback: !currentPhase,
+      found: true,
+      isActive: selection.status === 'active',
+      phaseStatus: selection.status,
+      fallback: selection.status !== 'active',
+      message: selection.status === 'upcoming'
+        ? 'No phase is active today; showing the next upcoming phase.'
+        : selection.status === 'previous'
+          ? 'No upcoming phase; showing the most recent phase.'
+          : '',
       phaseId: phaseUsed.phaseId,
       startingDate: phaseUsed.startingDate,
       endingDate: phaseUsed.endingDate,

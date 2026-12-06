@@ -1,59 +1,50 @@
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
-import Home from './components/webinar/Home';
-import PlacementDashboard from './components/placement/PlacementDashboard';
-import WebinarDashboard from "./components/WebinarDashboard";
+import { lazy, Suspense } from 'react';
 
-import PlacementAdminDashboard from './components/placement/AdminDashboard';
-import AssignedCompanies from './components/placement/AssignedCompanies';
-import CompanyRegistrationForm from './components/placement/CompanyRegistrationForm';
-import Companies from './components/placement/companies';
-import InterviewResults from './components/placement/InterviewResults';
-import InterviewResultsView from './components/placement/InterviewResultsView';
-import PlacementDataRequestForm from './components/placement/PlacementDataRequestForm';
-import PlacementFeedbackForm from './components/placement/PlacementFeedbackForm';
-import RequesterFeedbackForm from './components/placement/RequesterFeedbackForm';
-import AlumniFeedbackDisplay from './components/placement/AlumniFeedbackDisplay';
-import AlumniJobRequestsDisplay from './components/placement/AlumniJobRequestsDisplay';
-
-// Webinar imports
-import WebinarAlumniFeedbackForm from "./components/webinar/WebinarAlumniFeedbackForm";
-import WebinarCompletedDetailsForm from "./components/webinar/WebinarCompletedDetailsForm";
-import StudentRequestForm from "./components/webinar/StudentRequestForm";
-import WebinarSpeakerAssignmentForm from "./components/webinar/WebinarSpeakerAssignmentForm";
-import WebinarStudentFeedbackForm from "./components/webinar/WebinarStudentFeedbackForm";
-import TopicApprovalForm from './components/webinar/TopicApprovalForm';
-import WebinarCircular from './components/webinar/WebinarCircular';
-import WebinarCertificate from './components/webinar/WebinarCertificate';
-import WebinarEvents from './components/webinar/WebinarEvents';
-import Adminpage from './components/webinar/Adminpage';
-import GuestLogin from './components/webinar/GuestLogin';
-import GuestDashboard from './components/webinar/GuestDashboard';
-import WebinarDetails from './components/webinar/WebinarDetails';
-import OverallWebinarReport from './components/webinar/OverallWebinarReport';
-import LoginPage from "./components/webinar/LoginPage";
-
-// Mentorship imports
-import MenteeRegistration from './components/mentorship/MenteeRegistration';
-import MentorRegistration from './components/mentorship/MentorRegistration';
-import MenteeMentorAssignment from './components/mentorship/Mentee-Mentor';
-import MentorshipSchedulingForm from './components/mentorship/Mentor_scheduling';
-import MeetingStatusUpdateForm from './components/mentorship/Meeting_Status';
-import ProgramFeedbackForm from './components/mentorship/Feedback';
-import Dashboard from './components/mentorship/Dashboard';
-import ScheduledDashboard from './components/mentorship/ScheduledDashboard';
-import LoginPage1 from './components/mentorship/LoginPage';
-import MentorshipAdminDashboard from './components/mentorship/AdminDashboard';
-import MentorshipDashboard from './components/mentorship/MentorshipDashboard';
-
-// Local Administration
-import LocalAdminDashboard from './components/local_administration/AdminDashboard';
-
-
-import DynamicScreen from './components/DynamicScreen';
+const Home = lazy(() => import('./components/webinar/Home'));
+const PlacementDashboard = lazy(() => import('./components/placement/PlacementDashboard'));
+const WebinarDashboard = lazy(() => import('./components/WebinarDashboard'));
+const PlacementAdminDashboard = lazy(() => import('./components/placement/AdminDashboard'));
+const AssignedCompanies = lazy(() => import('./components/placement/AssignedCompanies'));
+const CompanyRegistrationForm = lazy(() => import('./components/placement/CompanyRegistrationForm'));
+const Companies = lazy(() => import('./components/placement/companies'));
+const InterviewResults = lazy(() => import('./components/placement/InterviewResults'));
+const InterviewResultsView = lazy(() => import('./components/placement/InterviewResultsView'));
+const PlacementDataRequestForm = lazy(() => import('./components/placement/PlacementDataRequestForm'));
+const PlacementFeedbackForm = lazy(() => import('./components/placement/PlacementFeedbackForm'));
+const RequesterFeedbackForm = lazy(() => import('./components/placement/RequesterFeedbackForm'));
+const AlumniFeedbackDisplay = lazy(() => import('./components/placement/AlumniFeedbackDisplay'));
+const AlumniJobRequestsDisplay = lazy(() => import('./components/placement/AlumniJobRequestsDisplay'));
+const WebinarAlumniFeedbackForm = lazy(() => import('./components/webinar/WebinarAlumniFeedbackForm'));
+const WebinarCompletedDetailsForm = lazy(() => import('./components/webinar/WebinarCompletedDetailsForm'));
+const StudentRequestForm = lazy(() => import('./components/webinar/StudentRequestForm'));
+const WebinarSpeakerAssignmentForm = lazy(() => import('./components/webinar/WebinarSpeakerAssignmentForm'));
+const WebinarStudentFeedbackForm = lazy(() => import('./components/webinar/WebinarStudentFeedbackForm'));
+const TopicApprovalForm = lazy(() => import('./components/webinar/TopicApprovalForm'));
+const WebinarCircular = lazy(() => import('./components/webinar/WebinarCircular'));
+const WebinarCertificate = lazy(() => import('./components/webinar/WebinarCertificate'));
+const WebinarEvents = lazy(() => import('./components/webinar/WebinarEvents'));
+const Adminpage = lazy(() => import('./components/webinar/Adminpage'));
+const GuestDashboard = lazy(() => import('./components/webinar/GuestDashboard'));
+const WebinarDetails = lazy(() => import('./components/webinar/WebinarDetails'));
+const MenteeRegistration = lazy(() => import('./components/mentorship/MenteeRegistration'));
+const MentorRegistration = lazy(() => import('./components/mentorship/MentorRegistration'));
+const MenteeMentorAssignment = lazy(() => import('./components/mentorship/Mentee-Mentor'));
+const MentorshipSchedulingForm = lazy(() => import('./components/mentorship/Mentor_scheduling'));
+const MeetingStatusUpdateForm = lazy(() => import('./components/mentorship/Meeting_Status'));
+const ProgramFeedbackForm = lazy(() => import('./components/mentorship/Feedback'));
+const Dashboard = lazy(() => import('./components/mentorship/Dashboard'));
+const ScheduledDashboard = lazy(() => import('./components/mentorship/ScheduledDashboard'));
+const LoginPage1 = lazy(() => import('./components/mentorship/LoginPage'));
+const MentorshipAdminDashboard = lazy(() => import('./components/mentorship/AdminDashboard'));
+const MentorshipDashboard = lazy(() => import('./components/mentorship/MentorshipDashboard'));
+const LocalAdminDashboard = lazy(() => import('./components/local_administration/AdminDashboard'));
+const DynamicScreen = lazy(() => import('./components/DynamicScreen'));
 
 function App() {
   return (
     <Router basename="/alumnimain">
+      <Suspense fallback={<div role="status" aria-live="polite" style={{ padding: '2rem', textAlign: 'center' }}>Loading page…</div>}>
       <Routes>
         {/* Home */}
         <Route path="/" element={<Home />} />
@@ -61,8 +52,6 @@ function App() {
         {/* Dynamic screen IDs - handles all webinar screens via screenId */}
         <Route path="/:screenId" element={<DynamicScreen />} />
         <Route path="/webinar-details/:id/:encodedUserEmail?" element={<WebinarDetails />} />
-        <Route path="/webinar-guest-login" element={<GuestLogin />} />
-        <Route path="/guest-login" element={<GuestLogin />} />
         <Route path="/webinar-guest-dashboard" element={<GuestDashboard />} />
         <Route path="/guest-dashboard" element={<GuestDashboard />} />
         <Route path="/webinar-alumni-feedback/:email" element={<WebinarAlumniFeedbackForm />} />
@@ -98,6 +87,7 @@ function App() {
         <Route path="/local-admin" element={<LocalAdminDashboard />} />
         <Route path="/local-admin-dashboard" element={<LocalAdminDashboard />} />
       </Routes>
+      </Suspense>
     </Router>
   );
 }

@@ -151,7 +151,7 @@ useEffect(() => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/current-phase`);
         const data = await response.json();
-        if (data.found) {
+        if (data.phaseId) {
           setCurrentPhase(data);
           setFormData(prev => ({ ...prev, phaseId: data.phaseId }));
         }

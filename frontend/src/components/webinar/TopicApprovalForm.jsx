@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { CheckCircle, Eye, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { FaFileExport } from "react-icons/fa";
 import stringSimilarity from 'string-similarity';
-import * as XLSX from 'xlsx';
 import Popup from './Popup';
 import './Common.css';
 import './TopicApprovalForm.css';
@@ -165,7 +164,7 @@ export default function TopicApprovalForm() {
     }
   };
 
-  const exportTopicsToExcel = () => {
+  const exportTopicsToExcel = async () => {
     const summaryData = topics.map((item) => ({
       Domain: item.domain || '',
       Topic: item.topic || '',
@@ -173,6 +172,8 @@ export default function TopicApprovalForm() {
       Status: item.status || ''
     }));
 
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const summarySheet = XLSX.utils.json_to_sheet(summaryData);
     XLSX.utils.book_append_sheet(workbook, summarySheet, 'Topic Requests');

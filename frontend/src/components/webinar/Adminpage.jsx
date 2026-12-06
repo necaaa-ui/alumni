@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import './Common.css';
 import './AdminDashboard.css';
-import * as XLSX from 'xlsx';
+
+const WebinarAdminCrud = lazy(() => import('./WebinarAdminCrud'));
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
@@ -71,7 +72,21 @@ const getMonthsBetween = (startDateValue, endDateValue) => {
   return months;
 };
 
-const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
+const normalizeCoordinatorEmail = (value) => {
+  const candidate = String(value || '').trim();
+  if (!candidate || candidate.includes('@')) return candidate;
+  try {
+    const decoded = decodeURIComponent(atob(decodeURIComponent(candidate)));
+    return decoded.includes('@') ? decoded : candidate;
+  } catch {
+    return candidate;
+  }
+};
+
+const Adminpage = ({ userEmail: providedUserEmail, email, readOnly = false, onViewWebinars }) => {
+  const userEmail = normalizeCoordinatorEmail(
+    providedUserEmail || email || (typeof window !== 'undefined' ? localStorage.getItem('userEmail') : '')
+  );
   const isGuest = readOnly;
   const [isWebinarCoordinator, setIsWebinarCoordinator] = useState(!isGuest);
 
@@ -115,17 +130,15 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
   const [phaseLoading, setPhaseLoading] = useState(true);
   const [webinars, setWebinars] = useState([]);
   const [webinarsLoading, setWebinarsLoading] = useState(false);
-  const [speakers, setSpeakers] = useState([]);
-  const [speakerSearchTerm, setSpeakerSearchTerm] = useState('');
-  const [showSpeakerDropdown, setShowSpeakerDropdown] = useState(false);
+  const [webinarsError, setWebinarsError] = useState('');
   const [filterOptions, setFilterOptions] = useState({ phaseIds: [], phases: [], domains: [], batches: [], departments: [] });
-  const [phaseOptions, setPhaseOptions] = useState([]);
   const [selectedFilters, setSelectedFilters] = useState({ phaseId: '', domain: '', speakerName: '', batch: '', department: '', month: '' });
   const [lastPhaseDomains, setLastPhaseDomains] = useState([]);
 
   // Prize winners
   const [prizeWinners, setPrizeWinners] = useState([]);
   const [prizeWinnersLoading, setPrizeWinnersLoading] = useState(false);
+  const [prizeWinnersError, setPrizeWinnersError] = useState('');
 
   // Fetch current phase on component mount
   useEffect(() => {
@@ -171,51 +184,16 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
     if (activeView === 'webinar') {
       const fetchWebinars = async () => {
         setWebinarsLoading(true);
+        setWebinarsError('');
         try {
-          const response = await fetch(`${API_BASE_URL}/api/webinars`);
+          const response = await fetch(`${API_BASE_URL}/api/webinar-speaker-details`);
+          if (!response.ok) throw new Error(`Failed to load speaker details (${response.status})`);
           const webinarsData = await response.json();
-
-          // Prefer the stored speaker phone number from the database and fall back to member lookup only when needed.
-          const webinarsWithPhones = await Promise.all(
-            webinarsData.map(async (webinar) => {
-              const storedPhone = webinar.speaker?.phoneNumber || webinar.speaker?.alumniPhoneNumber;
-
-              if (webinar.speaker?.email && !storedPhone) {
-                try {
-                  const memberResponse = await fetch(`${API_BASE_URL}/api/coordinators/member-by-email?email=${webinar.speaker.email}`);
-                  const memberData = await memberResponse.json();
-                  return {
-                    ...webinar,
-                    speaker: {
-                      ...webinar.speaker,
-                      phoneNumber: memberData.contact_no || 'N/A'
-                    }
-                  };
-                } catch (error) {
-                  console.error('Error fetching phone for speaker:', webinar.speaker.email, error);
-                  return {
-                    ...webinar,
-                    speaker: {
-                      ...webinar.speaker,
-                      phoneNumber: 'N/A'
-                    }
-                  };
-                }
-              }
-
-              return {
-                ...webinar,
-                speaker: {
-                  ...webinar.speaker,
-                  phoneNumber: storedPhone || 'N/A'
-                }
-              };
-            })
-          );
-
-          setWebinars(webinarsWithPhones);
+          setWebinars(Array.isArray(webinarsData) ? webinarsData : []);
         } catch (error) {
           console.error('Error fetching webinars:', error);
+          setWebinars([]);
+          setWebinarsError(error.message || 'Failed to load speaker details.');
         } finally {
           setWebinarsLoading(false);
         }
@@ -234,39 +212,8 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
         }
       };
 
-      const fetchSpeakers = async () => {
-        try {
-          const response = await fetch(`${API_BASE_URL}/api/speakers`);
-          const speakersData = await response.json();
-          setSpeakers(speakersData);
-        } catch (error) {
-          console.error('Error fetching speakers:', error);
-        }
-      };
-
       fetchWebinars();
       fetchFilterOptions();
-      fetchSpeakers();
-    }
-  }, [activeView]);
-
-  // Fetch speakers when speakers view is active
-  useEffect(() => {
-    if (activeView === 'speakers') {
-      const fetchSpeakers = async () => {
-        setSpeakersLoading(true);
-        try {
-          const response = await fetch(`${API_BASE_URL}/api/speakers`);
-          const speakersData = await response.json();
-          setSpeakers(speakersData);
-        } catch (error) {
-          console.error('Error fetching speakers:', error);
-        } finally {
-          setSpeakersLoading(false);
-        }
-      };
-
-      fetchSpeakers();
     }
   }, [activeView]);
 
@@ -285,43 +232,40 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
 
   // Fetch prize winners when prize winners view is active
   useEffect(() => {
-    const fetchPrizeWinners = async () => {
-      setPrizeWinnersLoading(true);
-      try {
-        const [prizeWinnerResponse, filterResponse, phasesResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/prize-winners`),
-          fetch(`${API_BASE_URL}/api/filter-options`),
-          fetch(`${API_BASE_URL}/api/phases`)
-        ]);
+    if (activeView !== 'prizeWinners') return undefined;
 
-        const data = await prizeWinnerResponse.json();
-        const filterData = await filterResponse.json();
-        const phasesData = await phasesResponse.json();
+    const controller = new AbortController();
+    setPrizeWinnersLoading(true);
+    setPrizeWinnersError('');
 
-        if (filterResponse.ok) {
-          setFilterOptions(filterData);
+    fetch(`${API_BASE_URL}/api/prize-winners`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data?.success) {
+          throw new Error(data?.error || `Failed to load prize winners (${response.status})`);
         }
-
-        if (phasesResponse.ok && phasesData?.success) {
-          setPhaseOptions(Array.isArray(phasesData.phases) ? phasesData.phases : []);
-        }
-
-        if (prizeWinnerResponse.ok && data?.success) {
-          setPrizeWinners(Array.isArray(data.data) ? data.data : []);
-        } else {
-          setPrizeWinners([]);
-        }
-      } catch (error) {
+        setPrizeWinners(Array.isArray(data.data) ? data.data : []);
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return;
         console.error('Error fetching prize winners:', error);
-        setPrizeWinners([]);
-      } finally {
-        setPrizeWinnersLoading(false);
-      }
-    };
+        setPrizeWinnersError(error.message || 'Failed to load prize winners.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPrizeWinnersLoading(false);
+      });
 
-    if (activeView === 'prizeWinners') {
-      fetchPrizeWinners();
-    }
+    fetch(`${API_BASE_URL}/api/filter-options`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data?.error || `Failed to load filters (${response.status})`);
+        setFilterOptions(data);
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') console.error('Error fetching prize-winner filters:', error);
+      });
+
+    return () => controller.abort();
   }, [activeView]);
 
 
@@ -901,7 +845,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
     );
   });
 
-  const exportFilteredSpeakerDetails = () => {
+  const exportFilteredSpeakerDetails = async () => {
     const exportData = filteredWebinars.map((webinar, index) => ({
       'Serial Number': index + 1,
       'Phase ID': webinar.phaseId || 'N/A',
@@ -916,16 +860,14 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
       'City': webinar.alumniCity || 'N/A'
     }));
 
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Filtered Speaker Details');
     const fileName = `webinar_speaker_details_${new Date().toISOString().slice(0, 10)}.xlsx`;
     XLSX.writeFile(workbook, fileName);
   };
-
-  const filteredSpeakers = speakers.filter(speaker =>
-    speaker.name?.toLowerCase().includes(speakerSearchTerm.toLowerCase())
-  );
 
   const [completedDocsRows, setCompletedDocsRows] = useState([]);
   const [completedDocsLoading, setCompletedDocsLoading] = useState(false);
@@ -979,7 +921,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
     );
   });
 
-  const exportFilteredWebinarDocs = () => {
+  const exportFilteredWebinarDocs = async () => {
     if (!filteredCompletedDocsRows.length) {
       alert('No completed webinar documents available to export.');
       return;
@@ -1004,6 +946,8 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
       };
     });
 
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Completed Webinar Docs');
@@ -1044,7 +988,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
     );
   });
 
-  const exportFilteredPrizeWinners = () => {
+  const exportFilteredPrizeWinners = async () => {
     if (!filteredPrizeWinners.length) {
       alert('No prize winners available to export for the selected filters.');
       return;
@@ -1063,6 +1007,8 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
       'Prize Winner Mobile': w.prizeWinnerMobile ?? 'N/A',
     }));
 
+    const xlsxModule = await import('xlsx');
+    const XLSX = xlsxModule.default || xlsxModule;
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.json_to_sheet(exportData);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Prize Winners');
@@ -1098,7 +1044,17 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
   }, [activeView, completedDocsLoaded]);
 
   const renderContent = () => {
+    if (isGuest && !['webinarDocs', 'webinar', 'prizeWinners'].includes(activeView)) {
+      return <div role="alert" className="form-card">This section is not available on the public guest dashboard.</div>;
+    }
+
     switch (activeView) {
+      case 'webinarCrud':
+        return (
+          <Suspense fallback={<p role="status">Loading admin tools…</p>}>
+            <WebinarAdminCrud initialEmail={userEmail || ''} />
+          </Suspense>
+        );
       case 'webinarDocs':
         return (
           <div className="form-card filter-card">
@@ -1553,6 +1509,12 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                         Loading webinars...
                       </td>
                     </tr>
+                  ) : webinarsError ? (
+                    <tr>
+                      <td colSpan="9" role="alert" style={{ textAlign: 'center', padding: '20px' }}>
+                        {webinarsError}
+                      </td>
+                    </tr>
                   ) : filteredWebinars.length === 0 ? (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '20px' }}>
@@ -1585,6 +1547,8 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
             <div className="webinar-mobile-cards">
               {webinarsLoading ? (
                 <div className="webinar-mobile-empty">Loading webinars...</div>
+              ) : webinarsError ? (
+                <div className="webinar-mobile-empty" role="alert">{webinarsError}</div>
               ) : filteredWebinars.length === 0 ? (
                 <div className="webinar-mobile-empty">No webinars found</div>
               ) : (
@@ -2204,6 +2168,10 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                     <tr>
                       <td colSpan={9} style={{ textAlign: 'center', padding: '20px' }}>Loading prize winners...</td>
                     </tr>
+                  ) : prizeWinnersError ? (
+                    <tr>
+                      <td colSpan={9} role="alert" style={{ textAlign: 'center', padding: '20px' }}>{prizeWinnersError}</td>
+                    </tr>
                   ) : filteredPrizeWinners.length === 0 ? (
                     <tr>
                       <td colSpan={9} style={{ textAlign: 'center', padding: '20px' }}>No prize winners found.</td>
@@ -2226,12 +2194,38 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                 </tbody>
               </table>
             </div>
+            <div className="webinar-mobile-cards">
+              {prizeWinnersLoading ? (
+                <div className="webinar-mobile-empty">Loading prize winners…</div>
+              ) : prizeWinnersError ? (
+                <div className="webinar-mobile-empty" role="alert">{prizeWinnersError}</div>
+              ) : filteredPrizeWinners.length === 0 ? (
+                <div className="webinar-mobile-empty">No prize winners found.</div>
+              ) : (
+                filteredPrizeWinners.map((winner, index) => (
+                  <article className="webinar-mobile-card" key={winner.webinarId || index}>
+                    <div><strong>Phase:</strong> {winner.phaseId ?? 'N/A'}</div>
+                    <div><strong>Webinar Domain:</strong> {winner.domain ?? 'N/A'}</div>
+                    <div><strong>Webinar Topic:</strong> {winner.topic ?? 'N/A'}</div>
+                    <div><strong>Webinar Date:</strong> {winner.webinarDate ? new Date(winner.webinarDate).toLocaleDateString() : 'N/A'}</div>
+                    <div><strong>Prize Winner:</strong> {winner.prizeWinnerName ?? 'N/A'}</div>
+                    <div><strong>Department:</strong> {winner.prizeWinnerDepartment ?? 'N/A'}</div>
+                    <div><strong>Batch:</strong> {winner.prizeWinnerBatch ?? 'N/A'}</div>
+                    <div><strong>Email:</strong> {winner.prizeWinnerEmail ?? 'N/A'}</div>
+                    <div><strong>Mobile:</strong> {winner.prizeWinnerMobile ?? 'N/A'}</div>
+                  </article>
+                ))
+              )}
+            </div>
           </div>
         );
       default:
         return null;
     }
   };
+
+  const currentPhaseStatus = currentPhase?.phaseStatus ||
+    (currentPhase?.found ? 'active' : currentPhase?.phaseId ? 'previous' : null);
 
   return (
     <div className="student-form-page admin-page-scroll">
@@ -2265,24 +2259,28 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
               <div style={{
                 marginTop: '1rem',
                 padding: '1rem',
-                backgroundColor: currentPhase?.found ? '#e8f5e8' : '#fff3cd',
-                border: `1px solid ${currentPhase?.found ? '#c3e6cb' : '#ffeaa7'}`,
+                backgroundColor: currentPhaseStatus === 'active' ? '#e8f5e8' : '#eff6ff',
+                border: `1px solid ${currentPhaseStatus === 'active' ? '#c3e6cb' : '#bfdbfe'}`,
                 borderRadius: '8px',
                 textAlign: 'center'
               }}>
-                {currentPhase?.found ? (
+                {currentPhase?.phaseId ? (
                   <div>
-                    <h3 style={{ margin: '0 0 0.5rem 0', color: '#155724' }}>
-                      Current Active Phase: {currentPhase.displayText}
+                    <h3 style={{ margin: '0 0 0.5rem 0', color: currentPhase.phaseStatus === 'active' ? '#155724' : '#1e40af' }}>
+                      {currentPhaseStatus === 'active'
+                        ? 'Current Active Phase'
+                        : currentPhaseStatus === 'upcoming'
+                          ? 'Next Upcoming Phase'
+                          : 'Most Recent Phase'}: {currentPhase.displayText}
                     </h3>
-                    <p style={{ margin: 0, color: '#155724', fontSize: '0.9rem' }}>
+                    <p style={{ margin: 0, color: currentPhaseStatus === 'active' ? '#155724' : '#1e40af', fontSize: '0.9rem' }}>
                       Phase ID: {currentPhase.phaseId} | Domains: {currentPhase.domains?.length || 0}
                     </p>
                   </div>
                 ) : (
                   <div>
                     <h3 style={{ margin: '0 0 0.5rem 0', color: '#856404' }}>
-                      No Active Phase Found
+                      No Phase Configured
                     </h3>
                     <p style={{ margin: 0, color: '#856404', fontSize: '0.9rem' }}>
                       {currentPhase?.message || 'Please create a phase to get started.'}
@@ -2305,7 +2303,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                 </button>
 
                 <div className="admin-sidebar-items">
-                  <button
+                  {!isGuest && <button
                     type="button"
                     className={`admin-sidebar-item ${activeView === 'phase' ? 'active' : ''}`}
                     onClick={() => {
@@ -2314,7 +2312,18 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                     }}
                   >
                     Phase Management
-                  </button>
+                  </button>}
+
+                  {!isGuest && <button
+                    type="button"
+                    className={`admin-sidebar-item ${activeView === 'webinarCrud' ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveView('webinarCrud');
+                      setSidebarOpen(false);
+                    }}
+                  >
+                    Admin CRUD
+                  </button>}
 
                   {!isGuest && <button
                     type="button"
@@ -2349,7 +2358,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                     Prize Winner Details
                   </button>
 
-                  <button
+                  {!isGuest && <button
                     type="button"
                     className={`admin-sidebar-item ${activeView === 'coordiators' ? 'active' : ''}`}
                     onClick={() => {
@@ -2358,7 +2367,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
                     }}
                   >
                     Coordinator Management
-                  </button>
+                  </button>}
                 </div>
               </aside>
             </div>
@@ -2366,6 +2375,7 @@ const Adminpage = ({ userEmail, readOnly = false, onViewWebinars }) => {
 
           <div className="admin-buttons">
             {!isGuest && <button className="submit-btn" onClick={() => setActiveView('phase')}>Phase Management</button>}
+            {!isGuest && <button className="submit-btn" onClick={() => setActiveView('webinarCrud')}>Admin CRUD</button>}
             {isGuest && <button className="submit-btn" onClick={onViewWebinars}>View Webinar Events</button>}
             {/* <button className="submit-btn" onClick={() => setActiveView('webinar')}>Webinar Details</button> */}
             <button className="submit-btn" onClick={() => setActiveView('webinarDocs')}>Webinar Details</button>

@@ -35,6 +35,7 @@ router.get('/topic-approvals', async (req, res) => {
       }
     }
 
+    query.isDeleted = { $ne: true };
     let topicApprovals = await req.app.locals.TopicApproval.find(query);
 
     // If no topic approvals exist for this phase, generate them from student requests
@@ -85,7 +86,7 @@ router.get('/topic-approvals', async (req, res) => {
           }
         } else {
           // Use existing approvals that were created by another request
-          topicApprovals = existingApprovals;
+          topicApprovals = existingApprovals.filter(approval => !approval.isDeleted);
         }
       }
     }
@@ -147,7 +148,7 @@ router.put('/topic-approvals/:id', async (req, res) => {
 
     const updatedTopic = await req.app.locals.TopicApproval.findByIdAndUpdate(
       id,
-      { approval },
+      { approval, isDeleted: false },
       { new: true }
     );
 

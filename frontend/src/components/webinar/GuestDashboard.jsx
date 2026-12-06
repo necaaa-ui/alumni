@@ -7,16 +7,10 @@ export default function GuestDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === 'reports' ? 'reports' : 'events');
-  const hasGuestSession = Boolean(localStorage.getItem('guestToken')) && localStorage.getItem('userRole') === 'guest';
 
   useEffect(() => {
     setView(new URLSearchParams(location.search).get('view') === 'reports' ? 'reports' : 'events');
   }, [location.search]);
-
-  if (!hasGuestSession) {
-    navigate('/webinar-guest-login', { replace: true });
-    return null;
-  }
 
   if (view === 'reports') {
     return (

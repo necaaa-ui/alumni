@@ -4,23 +4,15 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import './webinar/Common.css';
 import './WebinarDashboard.css';
 import { GraduationCap, ArrowLeft, MoreVertical, Users, Briefcase} from "lucide-react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, AlignmentType } from 'docx';
-import { saveAs } from 'file-saver';
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { usePhaseDateTransition } from '../utils/usePhaseDateTransition';
 
 // API Base URL
 const isLocalDev = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const API_BASE_URL = isLocalDev
   ? '/alumnimain'
   : (import.meta.env.VITE_API_BASE_URL || '/alumnimain').replace(/\/$/, '');
-import MentorshipDashboard from './MentorshipDashboard';
-import WebinarAlumniFeedbackForm from "./webinar/WebinarAlumniFeedbackForm";
-import WebinarCompletedDetailsForm from "./webinar/WebinarCompletedDetailsForm";
-import StudentRequestForm from "./webinar/StudentRequestForm";
-import WebinarSpeakerAssignmentForm from "./webinar/WebinarSpeakerAssignmentForm";
-import WebinarStudentFeedbackForm from "./webinar/WebinarStudentFeedbackForm";
-import TopicApprovalForm from './webinar/TopicApprovalForm';
-import WebinarCircular from './webinar/WebinarCircular';
+import { selectPhaseForToday } from '../utils/phaseSelection';
 
 // ADDED: Decryption function that matches other dashboards
 const decryptEmail = (encryptedEmail) => {
@@ -100,18 +92,25 @@ const PhaseContext = createContext();
 export const usePhase = () => useContext(PhaseContext);
 
 const generatePhases = () => {
-  const basePhases = ['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Phase 5', 'Phase 6', 'Phase 7'];
-  const now = new Date();
-  if (now >= new Date('2027-10-01')) {
-    basePhases.push('Phase 8');
-  }
-  // Add more phases as needed in future
-  return basePhases;
+  return ['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Phase 5', 'Phase 6', 'Phase 7', 'Phase 8'];
 };
 
 const PhaseProvider = ({ children }) => {
   const [phases, setPhases] = useState([]);
   const [selectedPhase, setSelectedPhase] = useState(''); // Default empty, set after fetch
+
+  const refreshPhaseForNewDate = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/current-phase`);
+      if (!response.ok) throw new Error(`Failed to load current phase (${response.status})`);
+      const data = await response.json();
+      if (data.phaseId) setSelectedPhase(`Phase ${data.phaseId}`);
+    } catch (error) {
+      console.error('Error refreshing phase after date change:', error);
+    }
+  };
+
+  usePhaseDateTransition(refreshPhaseForNewDate);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/phases`)
@@ -127,17 +126,14 @@ const PhaseProvider = ({ children }) => {
         if (Array.isArray(phasesArray) && phasesArray.length > 0) {
           const phaseNames = phasesArray.map(p => `Phase ${p.phaseId}`).sort((a, b) => parseInt(a.split(' ')[1]) - parseInt(b.split(' ')[1]));
           setPhases(phaseNames);
-          if (phaseNames.length > 0) {
-            setSelectedPhase(phaseNames[0]);
-          }
+          const currentPhase = selectPhaseForToday(phasesArray);
+          setSelectedPhase(currentPhase ? `Phase ${currentPhase.phaseId}` : phaseNames[phaseNames.length - 1]);
         } else {
           console.warn('No phases found from API, using fallback phases');
           // Fallback to generated phases if API returns empty or invalid data
           const fallbackPhases = generatePhases();
           setPhases(fallbackPhases);
-          if (fallbackPhases.length > 0) {
-            setSelectedPhase(fallbackPhases[0]);
-          }
+          setSelectedPhase(fallbackPhases[fallbackPhases.length - 1] || '');
         }
       })
       .catch(error => {
@@ -145,9 +141,7 @@ const PhaseProvider = ({ children }) => {
         // Fallback to generated phases on error
         const fallbackPhases = generatePhases();
         setPhases(fallbackPhases);
-        if (fallbackPhases.length > 0) {
-          setSelectedPhase(fallbackPhases[0]);
-        }
+        setSelectedPhase(fallbackPhases[fallbackPhases.length - 1] || '');
       });
   }, []);
 
@@ -339,6 +333,7 @@ function DashboardShell() {
   const [coordinators, setCoordinators] = useState([]);
   const [speakers, setSpeakers] = useState([]);
   const [phaseDetails, setPhaseDetails] = useState({});
+  const [phaseConductedCounts, setPhaseConductedCounts] = useState({});
   const [searchParams] = useSearchParams();
   // ADDED: Dropdown state
   const [showDropdown, setShowDropdown] = useState(false);
@@ -495,15 +490,19 @@ function DashboardShell() {
         const response = await fetch(`${API_BASE_URL}/api/phases`);
         const data = await response.json();
         const details = {};
+        const conductedCounts = {};
         const phasesArray = data.phases || data;
         if (Array.isArray(phasesArray)) {
           phasesArray.forEach(phase => {
-            details[`Phase ${phase.phaseId}`] = phase.domains;
+            const phaseName = `Phase ${phase.phaseId}`;
+            details[phaseName] = phase.domains;
+            conductedCounts[phaseName] = phase.conductedWebinarCount;
           });
         } else {
           console.error('Expected array from /api/phases in fetchPhaseDetails, got:', data);
         }
         setPhaseDetails(details);
+        setPhaseConductedCounts(conductedCounts);
       } catch (error) {
         console.error('Error fetching phase details:', error);
       }
@@ -584,6 +583,7 @@ function DashboardShell() {
   };
 
   const downloadOverallReport = async () => {
+    const { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, AlignmentType } = await import('docx');
     const columnWidths = [20, 8, 8, 8, 10, 10]; // Domain, Planned, Conducted, Postponed, Total Speakers, New Speakers
 
     // Fetch webinar data
@@ -943,7 +943,12 @@ function DashboardShell() {
       }));
     }
 
-    return result || { domains: [] };
+    if (!result) return { domains: [] };
+    const savedConductedCount = phaseConductedCounts[phase];
+    return {
+      ...result,
+      conductedWebinarCount: savedConductedCount ?? result.conductedWebinarCount
+    };
   };
 
   const phaseData = getPhaseData(selectedPhase);
@@ -951,7 +956,9 @@ function DashboardShell() {
   // Derived totals
   const totals = useMemo(() => {
     const planned = phaseData.domains.reduce((s, d) => s + d.planned, 0);
-    const conducted = phaseData.domains.reduce((s, d) => s + d.conducted, 0);
+    const conducted = phaseData.conductedWebinarCount !== null && phaseData.conductedWebinarCount !== undefined
+      ? Number(phaseData.conductedWebinarCount)
+      : phaseData.domains.reduce((s, d) => s + d.conducted, 0);
     const postponed = phaseData.domains.reduce((s, d) => s + d.postponed, 0);
     const totalSpeakers = phaseData.domains.reduce((s, d) => s + d.totalSpeakers, 0);
     const newSpeakers = phaseData.domains.reduce((s, d) => s + d.newSpeakers, 0);
@@ -1021,6 +1028,7 @@ function DashboardShell() {
               <div className="phase-menu-row">
                 <select
                   className="phase-select"
+                  aria-label="Select webinar phase"
                   value={selectedPhase}
                   onChange={(e) => setSelectedPhase(e.target.value)}
                 >

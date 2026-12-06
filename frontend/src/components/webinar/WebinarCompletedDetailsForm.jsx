@@ -10,7 +10,6 @@ import {
 } from "react-icons/fi";
 import { ArrowLeft,Phone,Globe } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import * as XLSX from 'xlsx';
 import "./Common.css";
 import Popup from './Popup';
 
@@ -134,7 +133,7 @@ const WebinarCompletedDetailsForm = () => {
   };
 
   // Handle file upload (attendance Excel)
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
       // Check file size (3MB limit)
@@ -160,15 +159,27 @@ const WebinarCompletedDetailsForm = () => {
       // Also parse attendance excel for certificate eligibility logic
       const reader = new FileReader();
       reader.onload = (event) => {
-        const data = new Uint8Array(event.target.result);
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const jsonData = XLSX.utils.sheet_to_json(worksheet);
-        setAttendanceData(jsonData);
-        console.log('Parsed Excel data:', jsonData);
+        try {
+          const data = new Uint8Array(event.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet);
+          setAttendanceData(jsonData);
+          console.log('Parsed Excel data:', jsonData);
+        } catch (error) {
+          console.error('Error parsing attendance spreadsheet:', error);
+          setErrors(prev => ({ ...prev, attendanceFile: 'Unable to read this Excel file.' }));
+        }
       };
-      reader.readAsArrayBuffer(file);
+      try {
+        const xlsxModule = await import('xlsx');
+        const XLSX = xlsxModule.default || xlsxModule;
+        reader.readAsArrayBuffer(file);
+      } catch (error) {
+        console.error('Error loading spreadsheet reader:', error);
+        setErrors(prev => ({ ...prev, attendanceFile: 'Unable to load Excel support. Please try again.' }));
+      }
     }
   };
 

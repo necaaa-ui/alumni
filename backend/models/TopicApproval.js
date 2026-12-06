@@ -21,6 +21,10 @@ const topicApprovalSchema = new mongoose.Schema({
     type: String,
     enum: ['Approved', 'On Hold', 'Rejected'],
     default: 'On Hold'
+  },
+  isDeleted: {
+    type: Boolean,
+    default: false
   }
 }, { timestamps: true });
 
