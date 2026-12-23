@@ -87,6 +87,36 @@ const parseAttendanceDurationMinutes = (value) => {
   return Number.parseFloat(duration) || 0;
 };
 
+const normalizeAttendanceName = (value) => (
+  String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+);
+
+const findMemberEmailByName = async (memberModel, name) => {
+  const normalizedName = normalizeAttendanceName(name);
+  if (!normalizedName) return '';
+
+  const escapedName = normalizedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const nameRegex = new RegExp(`^${escapedName}$`, 'i');
+  const member = await memberModel.findOne({
+    $or: [
+      { 'basic.name': nameRegex },
+      { 'basic.full_name': nameRegex },
+      { 'basic.fullName': nameRegex },
+      { name: nameRegex },
+      { full_name: nameRegex },
+      { fullName: nameRegex },
+      { 'personal.name': nameRegex },
+      { 'personal_details.name': nameRegex },
+      { 'profile.name': nameRegex }
+    ]
+  });
+
+  return member?.basic?.email_id || member?.email || member?.personal?.email || member?.profile?.email || '';
+};
+
 // Import models/schemas for webinar
 const MemberSchema = require('./models/Member');
 const StudentFeedback = require('./models/StudentFeedback');
@@ -554,13 +584,21 @@ app.put('/api/webinars/:id/complete', async (req, res) => {
     // Update attended status in register collection based on attendance data
     if (attendanceData && Array.isArray(attendanceData)) {
       for (const attendee of attendanceData) {
-        const attendeeEmail = getAttendanceValue(attendee, [
+        let attendeeEmail = getAttendanceValue(attendee, [
           'email',
           'emailaddress',
           'emailid',
           'attendeeemail',
           'participantemail',
           'useremail',
+        ]);
+        const attendeeName = getAttendanceValue(attendee, [
+          'name',
+          'fullname',
+          'participantname',
+          'attendeename',
+          'username',
+          'studentname',
         ]);
         const duration = getAttendanceValue(attendee, [
           'duration',
@@ -570,13 +608,16 @@ app.put('/api/webinars/:id/complete', async (req, res) => {
           'totaldurationminutes',
           'attendanceduration',
         ]);
-        const normalizedAttendeeEmail = String(attendeeEmail || '').trim();
+        if (!String(attendeeEmail || '').trim() && attendeeName) {
+          attendeeEmail = await findMemberEmailByName(Member, attendeeName);
+        }
 
-        if (!normalizedAttendeeEmail || duration === undefined || duration === null || duration === '') {
+        const resolvedAttendeeEmail = String(attendeeEmail || '').trim();
+        if (!resolvedAttendeeEmail || duration === undefined || duration === null || duration === '') {
           continue;
         }
 
-        const escapedEmail = normalizedAttendeeEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escapedEmail = resolvedAttendeeEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         await WebinarRegister.updateMany(
           {
             email: { $regex: new RegExp(`^${escapedEmail}$`, 'i') },
@@ -759,10 +800,13 @@ app.get('/api/dashboard-stats', async (req, res) => {
 
     const domains = phaseData.domains.map(d => getShortDomain(d.domain));
 
-    // Get all webinars in the specified phase
-    const webinars = await WebinarWebinar.find({
-      webinarDate: { $gte: phaseStart, $lte: phaseEnd }
-    }).populate('speaker', 'name designation department batch companyName');
+    // Get all webinars in the specified phase. From Phase 8 onward, planned
+    // counts are event-based, so use the stored phaseId rather than date ranges.
+    const webinars = phaseId >= 8
+      ? await WebinarWebinar.find({ phaseId }).populate('speaker', 'name designation department batch companyName')
+      : await WebinarWebinar.find({
+          webinarDate: { $gte: phaseStart, $lte: phaseEnd }
+        }).populate('speaker', 'name designation department batch companyName');
 
     // Get all speakers for the specified phase
     const allSpeakers = await WebinarSpeaker.find({ phaseId });
@@ -869,7 +913,7 @@ app.get('/api/dashboard-stats', async (req, res) => {
     const domainStats = domains.map(domain => ({
       id: domain.toLowerCase().replace(/\s+/g, '-'),
       name: domain,
-      planned: 4, // Default 4 webinars planned per phase
+      planned: 0,
       conducted: 0,
       postponed: 0,
       totalSpeakers: 0,
@@ -877,6 +921,16 @@ app.get('/api/dashboard-stats', async (req, res) => {
       requestedTopics: 0,
       approvedTopics: 0
     }));
+
+    domains.forEach((domain, index) => {
+      if (phaseId >= 8) {
+        domainStats[index].planned = webinars.filter(webinar =>
+          (reverseDomainMappings[webinar.domain] || getShortDomain(webinar.domain)) === domain
+        ).length;
+      } else {
+        domainStats[index].planned = 4;
+      }
+    });
 
     // Calculate requested and approved topics per domain for this phase
     domains.forEach((domain, index) => {
@@ -901,13 +955,21 @@ app.get('/api/dashboard-stats', async (req, res) => {
       domainStats[index].postponed = matchingWebinars.filter(w => w.webinarDate <= now && (!w.attendedCount || w.attendedCount === 0)).length;
     });
 
-    // Calculate speakers per domain using mapped domain names
+    // Calculate speakers per domain. From Phase 8 onward, stored webinar events
+    // are the source; counts start at zero and increase as events are stored.
     domains.forEach((domain, index) => {
-      const domainSpeakers = allSpeakers.filter(speaker => getShortDomain(speaker.domain) === domain);
-      // Count unique speakers by _id to avoid duplicates
-      const uniqueSpeakers = new Set(domainSpeakers.map(speaker => speaker._id.toString()));
-      domainStats[index].totalSpeakers = 0; // For dynamic phases, start from 0
-      domainStats[index].newSpeakers = uniqueSpeakers.size; // New speakers for this phase
+      if (phaseId >= 8) {
+        const matchingWebinars = webinars.filter(webinar =>
+          (reverseDomainMappings[webinar.domain] || getShortDomain(webinar.domain)) === domain
+        );
+        domainStats[index].totalSpeakers = 0;
+        domainStats[index].newSpeakers = matchingWebinars.length;
+      } else {
+        const domainSpeakers = allSpeakers.filter(speaker => getShortDomain(speaker.domain) === domain);
+        const uniqueSpeakers = new Set(domainSpeakers.map(speaker => speaker._id.toString()));
+        domainStats[index].totalSpeakers = 0;
+        domainStats[index].newSpeakers = uniqueSpeakers.size;
+      }
     });
 
     // Generate months array based on phase dates
