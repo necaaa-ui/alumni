@@ -41,15 +41,24 @@ export default function TopicApprovalForm() {
     const fetchPhases = async () => {
       try {
         setPhasesLoading(true);
-        const response = await fetch(`${API_BASE_URL}/api/phases`);
-        const data = await response.json();
-        const phasesArray = data.phases || (Array.isArray(data) ? data : []);
+        const [phasesResponse, currentPhaseResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/phases`),
+          fetch(`${API_BASE_URL}/api/current-phase`)
+        ]);
+        const [phasesData, currentPhaseData] = await Promise.all([
+          phasesResponse.json(),
+          currentPhaseResponse.json()
+        ]);
+        const phasesArray = phasesData.phases || (Array.isArray(phasesData) ? phasesData : []);
         if (Array.isArray(phasesArray) && phasesArray.length > 0) {
           const phaseNames = phasesArray.map(phase => `Phase ${phase.phaseId}`).sort((a, b) => parseInt(a.split(' ')[1]) - parseInt(b.split(' ')[1]));
-          setPhases(phaseNames);
-          if (phaseNames.length > 0 && !selectedPhase) {
-            setSelectedPhase(phaseNames[0]);
-          }
+          const currentPhaseName = currentPhaseData?.phaseId ? `Phase ${currentPhaseData.phaseId}` : '';
+          const currentPhaseNumber = currentPhaseData?.phaseId ? Number(currentPhaseData.phaseId) : null;
+          const availablePhaseNames = currentPhaseNumber
+            ? phaseNames.filter((phaseName) => Number(phaseName.replace('Phase ', '')) <= currentPhaseNumber)
+            : phaseNames;
+          setPhases(availablePhaseNames);
+          setSelectedPhase(availablePhaseNames.includes(currentPhaseName) ? currentPhaseName : availablePhaseNames[availablePhaseNames.length - 1]);
         }
       } catch (error) {
         console.error('Error fetching phases:', error);
