@@ -274,6 +274,16 @@ const generateInitialData = (phaseNumber, phaseDetails) => {
 // -----------------------
 const COLORS = ['#4f46e5', '#06b6d4', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#6366f1'];
 
+const OVERALL_PHASE_SUMMARIES = {
+  'Phase 1': { planned: 23, conducted: 23, postponed: 0 },
+  'Phase 2': { planned: 26, conducted: 23, postponed: 3 },
+  'Phase 3': { planned: 28, conducted: 26, postponed: 2 },
+  'Phase 4': { planned: 31, conducted: 27, postponed: 4 },
+  'Phase 5': { planned: 28, conducted: 23, postponed: 5 },
+  'Phase 6': { planned: 21, conducted: 20, postponed: 1 },
+  'Phase 7': { planned: 21, conducted: 21, postponed: 0 }
+};
+
 function paginate(array, page = 1, pageSize = 5) {
   const start = (page - 1) * pageSize;
   return array.slice(start, start + pageSize);
@@ -910,7 +920,8 @@ function DashboardShell() {
     // CRITICAL: Merge the correct plannedWebinarCount from phaseDetails into the result
     // This ensures that even if backend /api/dashboard-stats returns wrong planned count,
     // the correct value from the database is used
-    if (result && result.domains && phaseDetails[phase]) {
+    const phaseNumberForDynamicPlanned = parseInt(String(phase).replace('Phase ', ''), 10);
+    if (phaseNumberForDynamicPlanned < 8 && result && result.domains && phaseDetails[phase]) {
       result.domains = result.domains.map((domain, idx) => {
         const dbDomain = phaseDetails[phase][idx];
         if (dbDomain && dbDomain.plannedWebinarCount !== undefined) {
@@ -923,13 +934,19 @@ function DashboardShell() {
       });
     }
 
-    // STATIC OVERRIDE: Phases 1 through 6 should display Planned: 4 for all domains
-    // This ensures consistency across all domains for these phases, matching the
-    // total planned count of 28 (7 domains × 4 planned per domain)
-    if (['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Phase 5', 'Phase 6'].includes(phase) && result && result.domains) {
+    // STATIC OVERRIDE: Phases 1 through 5 should display Planned: 4 for all domains.
+    if (['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Phase 5'].includes(phase) && result && result.domains) {
       result.domains = result.domains.map(domain => ({
         ...domain,
         planned: 4
+      }));
+    }
+
+    // Phase 6 has 3 planned webinars per domain, totaling 21.
+    if (phase === 'Phase 6' && result && result.domains) {
+      result.domains = result.domains.map(domain => ({
+        ...domain,
+        planned: 3
       }));
     }
 
@@ -955,6 +972,12 @@ function DashboardShell() {
 
   // Derived totals
   const totals = useMemo(() => {
+    const overallSummary = OVERALL_PHASE_SUMMARIES[selectedPhase];
+    if (overallSummary) {
+      const totalSpeakers = phaseData.domains.reduce((s, d) => s + d.totalSpeakers, 0);
+      const newSpeakers = phaseData.domains.reduce((s, d) => s + d.newSpeakers, 0);
+      return { ...overallSummary, totalSpeakers, newSpeakers };
+    }
     const planned = phaseData.domains.reduce((s, d) => s + d.planned, 0);
     const conducted = phaseData.conductedWebinarCount !== null && phaseData.conductedWebinarCount !== undefined
       ? Number(phaseData.conductedWebinarCount)
@@ -963,7 +986,7 @@ function DashboardShell() {
     const totalSpeakers = phaseData.domains.reduce((s, d) => s + d.totalSpeakers, 0);
     const newSpeakers = phaseData.domains.reduce((s, d) => s + d.newSpeakers, 0);
     return { planned, conducted, postponed, totalSpeakers, newSpeakers };
-  }, [phaseData]);
+  }, [phaseData, selectedPhase]);
 
   // Table data (search + sort)
   const tableData = useMemo(() => {
