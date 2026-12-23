@@ -47,13 +47,28 @@ const WebinarCertificate = ({ name = "John Doe", programTitle = "Introduction to
     try {
       await waitForCertificateImages(input);
       if (document.fonts?.ready) await document.fonts.ready;
-      const canvas = await html2canvas(input, {
-        scale: 2,
-        useCORS: true,
-        imageTimeout: 15000,
-        backgroundColor: '#ffffff',
-        logging: false
-      });
+      let canvas;
+      try {
+        canvas = await html2canvas(input, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          imageTimeout: 15000,
+          backgroundColor: '#ffffff',
+          logging: false,
+          removeContainer: true
+        });
+      } catch (error) {
+        canvas = await html2canvas(input, {
+          scale: 1,
+          useCORS: true,
+          allowTaint: false,
+          imageTimeout: 15000,
+          backgroundColor: '#ffffff',
+          logging: false,
+          removeContainer: true
+        });
+      }
       const imgData = canvas.toDataURL("image/png");
       const pdf = new jsPDF("landscape", "pt", "a4");
       pdf.addImage(
