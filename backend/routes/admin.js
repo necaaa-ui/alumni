@@ -32,6 +32,21 @@ router.get('/guest-access', async (req, res) => {
   }
 });
 
+router.get('/guest-access/status', async (req, res) => {
+  try {
+    const email = normalizeGuestEmail(req.query?.email);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ eligible: false, message: 'A valid email is required' });
+    }
+
+    const guest = await getGuestAccessCollection().findOne({ email, enabled: true });
+    return res.json({ eligible: Boolean(guest), email });
+  } catch (error) {
+    console.error('Error checking guest access:', error);
+    return res.status(500).json({ eligible: false, message: 'Server error' });
+  }
+});
+
 router.get('/guest-access/lookup', async (req, res) => {
   try {
     const email = normalizeGuestEmail(req.query?.email);
