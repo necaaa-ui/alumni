@@ -78,6 +78,7 @@ describe('WebinarCertificate download', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.html2canvas
       .mockRejectedValueOnce(new Error('canvas generation failed'))
+      .mockRejectedValueOnce(new Error('canvas fallback generation failed'))
       .mockResolvedValueOnce({ toDataURL: () => 'data:image/png;base64,certificate' });
 
     render(<WebinarCertificate name="Jane Doe" />);
