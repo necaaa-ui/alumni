@@ -48,13 +48,13 @@ const normalizeDepartment = (value) => String(value || '')
   .replace(/department/g, '')
   .replace(/[^a-z0-9]/g, '');
 const providedPhaseSummaries = {
-  1: { planned: 28, conducted: 26, postponed: 0, departments: { it: 4, aids: 2, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
-  2: { planned: 28, conducted: 26, postponed: 0, departments: { it: 4, aids: 2, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
-  3: { planned: 28, conducted: 27, postponed: 1, departments: { it: 4, aids: 4, cse: 3, mech: 4, eee: 4, ece: 4, civil: 4 } },
-  4: { planned: 28, conducted: 31, postponed: 5, departments: { it: 6, aids: 5, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
-  5: { planned: 28, conducted: 27, postponed: 1, departments: { it: 4, aids: 4, cse: 4, mech: 4, eee: 4, ece: 3, civil: 4 } },
-  6: { planned: 21, conducted: 20, postponed: 0, departments: { it: 3, cse: 3, ece: 3, mech: 3, eee: 3, civil: 3, aids: 2 } },
-  7: { planned: 21, conducted: 20, postponed: 1, departments: { it: 3, cse: 3, ece: 3, mech: 3, eee: 3, civil: 3, aids: 2 } }
+  1: { planned: 23, conducted: 23, postponed: 0, departments: { it: 4, aids: 2, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
+  2: { planned: 26, conducted: 23, postponed: 3, departments: { it: 4, aids: 2, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
+  3: { planned: 28, conducted: 26, postponed: 2, departments: { it: 4, aids: 4, cse: 3, mech: 4, eee: 4, ece: 4, civil: 4 } },
+  4: { planned: 31, conducted: 27, postponed: 4, departments: { it: 6, aids: 5, cse: 4, mech: 4, eee: 4, ece: 4, civil: 4 } },
+  5: { planned: 28, conducted: 23, postponed: 5, departments: { it: 4, aids: 4, cse: 4, mech: 4, eee: 4, ece: 3, civil: 4 } },
+  6: { planned: 21, conducted: 20, postponed: 1, departments: { it: 3, cse: 3, ece: 3, mech: 3, eee: 3, civil: 3, aids: 2 } },
+  7: { planned: 21, conducted: 21, postponed: 0, departments: { it: 3, cse: 3, ece: 3, mech: 3, eee: 3, civil: 3, aids: 3 } }
 };
 const withPhaseSummaries = (phases) => phases.map((phase) => {
   const provided = providedPhaseSummaries[phase.phaseId];
