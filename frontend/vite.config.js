@@ -8,14 +8,13 @@ export default defineConfig({
   server: {
     proxy: {
       '/alumnimain/api': {
-        target: 'https://necalumni.nec.edu.in',
+        target: 'http://localhost:5000',
         changeOrigin: true,
-        secure: false,
+        rewrite: (path) => path.replace(/^\/alumnimain/, ''),
       },
       '/api': {
-        target: 'https://necalumni.nec.edu.in/alumnimain',
+        target: 'http://localhost:5000',
         changeOrigin: true,
-        secure: false,
       },
     },
   },
