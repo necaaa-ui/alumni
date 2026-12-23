@@ -106,11 +106,17 @@ router.get('/phases', async (req, res) => {
     const phasesWithCounts = phases.map((phase) => {
       const phaseWebinars = webinars.filter((webinar) => webinar.phaseId === phase.phaseId);
       const domains = (phase.domains || []).map((domain) => {
-        const domainWebinars = phaseWebinars.filter((webinar) => (
-          matchesDepartment(webinar.speaker?.department, domain.department)
-        ));
+        const domainWebinars = phaseWebinars.filter((webinar) => {
+          if (phase.phaseId >= 8) {
+            return matchesDepartment(webinar.speaker?.department, domain.department) ||
+              matchesDepartment(webinar.domain, domain.department) ||
+              matchesDepartment(webinar.domain, domain.domain);
+          }
+          return matchesDepartment(webinar.speaker?.department, domain.department);
+        });
         return {
           ...domain,
+          plannedWebinarCount: phase.phaseId >= 8 ? domainWebinars.length : Number(domain.plannedWebinarCount || 0),
           conductedWebinarCount: domainWebinars.filter((webinar) => Number(webinar.attendedCount) > 0).length,
           postponedWebinarCount: domainWebinars.filter((webinar) => (
             String(webinar.status || '').toLowerCase() === 'postponed' ||
@@ -119,10 +125,9 @@ router.get('/phases', async (req, res) => {
         };
       });
 
-      const plannedWebinarCount = domains.reduce(
-        (total, domain) => total + Number(domain.plannedWebinarCount || 0),
-        0
-      );
+      const plannedWebinarCount = phase.phaseId >= 8
+        ? phaseWebinars.length
+        : domains.reduce((total, domain) => total + Number(domain.plannedWebinarCount || 0), 0);
       const calculatedConductedWebinarCount = phaseWebinars.filter(
         (webinar) => Number(webinar.attendedCount) > 0
       ).length;
@@ -133,17 +138,23 @@ router.get('/phases', async (req, res) => {
       const departmentConductedCounts = {};
       for (const department of new Set(domains.map((domain) => domain.department))) {
         const departmentKey = normalizeDepartment(department);
-        departmentConductedCounts[departmentKey] = phaseWebinars.filter((webinar) => (
-          matchesDepartment(webinar.speaker?.department, department) &&
-          Number(webinar.attendedCount) > 0
-        )).length;
+        departmentConductedCounts[departmentKey] = phaseWebinars.filter((webinar) => {
+          const belongsToDepartment = matchesDepartment(webinar.speaker?.department, department) ||
+            (phase.phaseId >= 8 && (
+              matchesDepartment(webinar.domain, department) ||
+              matchesDepartment(webinar.domain, domains.find((domain) => domain.department === department)?.domain)
+            ));
+          return belongsToDepartment && Number(webinar.attendedCount) > 0;
+        }).length;
       }
 
       return {
         ...phase,
         plannedWebinarCount,
         calculatedConductedWebinarCount,
-        displayedConductedWebinarCount: phase.conductedWebinarCount ?? calculatedConductedWebinarCount,
+        displayedConductedWebinarCount: phase.phaseId >= 8
+          ? calculatedConductedWebinarCount
+          : (phase.conductedWebinarCount ?? calculatedConductedWebinarCount),
         postponedWebinarCount,
         summarySource: 'calculated',
         departmentConductedCounts,
